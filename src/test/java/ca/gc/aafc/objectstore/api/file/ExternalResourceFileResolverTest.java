@@ -52,7 +52,28 @@ public class ExternalResourceFileResolverTest {
   }
 
   private static ExternalResourceFileResolver newResolver(Map<String, String> mounts) {
-    return new ExternalResourceFileResolver(new ExternalResourceConfiguration(mounts));
+    return newResolver(mounts, false);
+  }
+
+  private static ExternalResourceFileResolver newResolver(Map<String, String> mounts,
+                                                          boolean followSymlinks) {
+    return new ExternalResourceFileResolver(
+      new ExternalResourceConfiguration(mounts, followSymlinks));
+  }
+
+  private ExternalResourceFileResolver newFollowSymlinksResolver() {
+    return newResolver(Map.of(storedMount.toString(), activeMount.toString()), true);
+  }
+
+  /**
+   * Create a symbolic link or skip the test if the file system doesn't support them.
+   */
+  private static void createSymbolicLinkOrSkip(Path link, Path target) {
+    try {
+      Files.createSymbolicLink(link, target);
+    } catch (UnsupportedOperationException | IOException e) {
+      Assumptions.assumeTrue(false, "Symbolic links are not supported: " + e.getMessage());
+    }
   }
 
   /**
@@ -66,7 +87,7 @@ public class ExternalResourceFileResolverTest {
   public void resolve_whenNoMountConfigured_empty() throws IOException {
     Files.createFile(activeMount.resolve("no-mount.txt"));
     ExternalResourceFileResolver resolver =
-      new ExternalResourceFileResolver(new ExternalResourceConfiguration(null));
+      new ExternalResourceFileResolver(new ExternalResourceConfiguration(null, false));
     assertTrue(resolver.resolve(fileUrl(storedMount, "no-mount.txt")).isEmpty());
   }
 
@@ -155,14 +176,39 @@ public class ExternalResourceFileResolverTest {
   @Test
   public void resolve_whenSymlinkEscapesMount_throws() throws IOException {
     Path outsideFile = Files.createFile(notMounted.resolve("symlink-target.txt"));
-    try {
-      Files.createSymbolicLink(activeMount.resolve("escaping-link.txt"), outsideFile);
-    } catch (UnsupportedOperationException | IOException e) {
-      Assumptions.assumeTrue(false, "Symbolic links are not supported: " + e.getMessage());
-    }
+    createSymbolicLinkOrSkip(activeMount.resolve("escaping-link.txt"), outsideFile);
     ExternalResourceFileResolver resolver = newResolver();
     assertThrows(SecurityException.class,
       () -> resolver.resolve(fileUrl(storedMount, "escaping-link.txt")));
+  }
+
+  @Test
+  public void resolve_whenSymlinkEscapesMountAndFollowSymlinks_targetReturned() throws IOException {
+    Path outsideFile = Files.createFile(notMounted.resolve("symlink-target.txt"));
+    createSymbolicLinkOrSkip(activeMount.resolve("escaping-link.txt"), outsideFile);
+
+    Optional<Path> resolved =
+      newFollowSymlinksResolver().resolve(fileUrl(storedMount, "escaping-link.txt"));
+    assertEquals(Optional.of(outsideFile), resolved);
+  }
+
+  @Test
+  public void resolve_whenSymlinkedFolderEscapesMountAndFollowSymlinks_targetReturned()
+      throws IOException {
+    Path outsideFile = Files.createFile(notMounted.resolve("in-linked-folder.txt"));
+    createSymbolicLinkOrSkip(activeMount.resolve("linked-folder"), notMounted);
+
+    Optional<Path> resolved = newFollowSymlinksResolver()
+      .resolve(fileUrl(storedMount, "linked-folder/in-linked-folder.txt"));
+    assertEquals(Optional.of(outsideFile), resolved);
+  }
+
+  @Test
+  public void resolve_whenPathTraversalAndFollowSymlinks_throws() throws IOException {
+    Files.createFile(notMounted.resolve("secret.txt"));
+    ExternalResourceFileResolver resolver = newFollowSymlinksResolver();
+    assertThrows(SecurityException.class,
+      () -> resolver.resolve(fileUrl(storedMount, "../../not-mounted/secret.txt")));
   }
 
   @Test

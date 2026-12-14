@@ -72,6 +72,8 @@ dina:
     # (keys must be wrapped in [] to keep the slashes)
     # externalResourceMounts:
     #   "[/gpsc5/abc]": "/mnt/gpsc/abc"
+    # Allow symbolic links under a mount point to point outside of it (false by default)
+    externalResourceFollowSymlinks: false
 
 rabbitmq:
   queue: dina.search.queue
