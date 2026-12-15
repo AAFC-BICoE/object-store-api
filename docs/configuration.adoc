@@ -14,6 +14,9 @@
 |`dina.fileStorage.externalResourceMounts`
 | Optional. Map of the mount points of externally hosted resources (`file:` URLs in `resourceExternalURL`). The key is the mount point recorded in `resourceExternalURL` (stored) and the value is where it is actually mounted in the context of the container/pod (active), so recorded URLs remain valid if the mount point changes. A `resourceExternalURL` is only resolved if it starts with a stored mount point; the rest of its path is resolved under the active mount point and must stay inside it once normalized and once symbolic links are resolved: for example, `file:///gpsc5/abc/../../etc/hosts` is rejected. Both mount points must be absolute paths. When not set, no external resource can be resolved. See the example below.
 
+|`dina.fileStorage.externalResourceFollowSymlinks`
+| Optional, `false` by default. By default, a symbolic link under an active mount point is only followed if its target is also inside that active mount point. Set to `true` to allow symbolic links to point outside of it (e.g. a folder of links to data stored elsewhere). The target must be reachable from inside the container/pod: an absolute link such as `/gpfs/data/a.fq.gz` only resolves if that path is also mounted at the same location. Path traversal in the `resourceExternalURL` itself (e.g. `..`) is still rejected. Environment variable: `DINA_FILESTORAGE_EXTERNALRESOURCEFOLLOWSYMLINKS`.
+
 |`s3.*`
 | Only required for `S3`. Represents the s3 specific configuration: `s3.endpoint`, `s3.port`, `s3.accessKey`, `s3.secretKey` and `s3.region` (`none` by default). When set, `s3.port` (`9000` by default) is appended to `s3.endpoint`: set it to an empty value if the endpoint already includes the port.
 |===

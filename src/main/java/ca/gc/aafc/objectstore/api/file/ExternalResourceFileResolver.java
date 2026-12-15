@@ -25,6 +25,8 @@ import ca.gc.aafc.objectstore.api.config.ExternalResourceConfiguration;
  * <p>
  * Only {@code file:} URLs are supported. The resolved path must stay inside the active mount point,
  * otherwise a {@link SecurityException} is thrown (e.g. {@code file:///gpsc5/abc/../../etc/hosts}).
+ * Symbolic links are resolved and, unless {@code dina.fileStorage.externalResourceFollowSymlinks}
+ * is true, their target must also be inside the active mount point.
  */
 @Log4j2
 @Service
@@ -33,8 +35,10 @@ public class ExternalResourceFileResolver {
   private static final String FILE_SCHEME = "file";
 
   private final List<Mount> mounts;
+  private final boolean followSymlinks;
 
   public ExternalResourceFileResolver(ExternalResourceConfiguration externalResourceConfiguration) {
+    this.followSymlinks = externalResourceConfiguration.externalResourceFollowSymlinks();
     // longest stored mount point (most path elements) first
     this.mounts = externalResourceConfiguration.externalResourceMounts().entrySet().stream()
       .map(e -> new Mount(normalizeAbsolutePath(e.getKey()), normalizeAbsolutePath(e.getValue())))
@@ -66,7 +70,7 @@ public class ExternalResourceFileResolver {
       return Optional.empty();
     }
 
-    return Optional.of(resolveUnderActiveMountPoint(requestedPath, mount.get()));
+    return Optional.of(resolveUnderActiveMountPoint(requestedPath, mount.get(), followSymlinks));
   }
 
   /**
@@ -81,11 +85,14 @@ public class ExternalResourceFileResolver {
 
   /**
    * Move the requested path from the stored mount point to the active mount point and make sure
-   * it stays inside the active mount point, including once symbolic links are resolved.
+   * it stays inside the active mount point. Once symbolic links are resolved, the real path must
+   * also stay inside the active mount point unless followSymlinks is true.
    *
+   * @param followSymlinks allow symbolic links to point outside the active mount point
    * @return the real path, or the normalized path if the resource doesn't exist
    */
-  private static Path resolveUnderActiveMountPoint(Path requestedPath, Mount mount) {
+  private static Path resolveUnderActiveMountPoint(Path requestedPath, Mount mount,
+                                                   boolean followSymlinks) {
     Path activeMountPoint = mount.activeMountPoint();
 
     // e.g. /gpsc5/abc/images/a.tif relative to /gpsc5/abc -> images/a.tif.
@@ -100,7 +107,11 @@ public class ExternalResourceFileResolver {
     try {
       Path realPath = resolvedPath.toRealPath();
       if (!realPath.startsWith(activeMountPoint.toRealPath())) {
-        throw pathTraversal(requestedPath);
+        if (!followSymlinks) {
+          throw pathTraversal(requestedPath);
+        }
+        log.debug("External resource {} follows a symbolic link outside of its mount point: {}",
+          requestedPath, realPath);
       }
       return realPath;
     } catch (IOException e) {
