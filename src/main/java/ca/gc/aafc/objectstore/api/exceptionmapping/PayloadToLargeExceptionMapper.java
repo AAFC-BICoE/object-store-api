@@ -10,13 +10,13 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 @ControllerAdvice
 public class PayloadToLargeExceptionMapper {
 
-  @ResponseStatus(value = HttpStatus.PAYLOAD_TOO_LARGE, reason = "Payload to large")
+  @ResponseStatus(value = HttpStatus.CONTENT_TOO_LARGE, reason = "Payload to large")
   @ExceptionHandler(MaxUploadSizeExceededException.class)
   public void maxUploadSizeExceededException() {
     //do nothing
   }
 
-  @ResponseStatus(value = HttpStatus.PAYLOAD_TOO_LARGE, reason = "Payload to large")
+  @ResponseStatus(value = HttpStatus.CONTENT_TOO_LARGE, reason = "Payload to large")
   @ExceptionHandler(FileSizeLimitExceededException.class)
   public void fileSizeLimitExceededException() {
     //do nothing
