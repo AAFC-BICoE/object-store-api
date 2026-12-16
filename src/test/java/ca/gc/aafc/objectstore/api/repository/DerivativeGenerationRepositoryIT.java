@@ -34,6 +34,13 @@ import ca.gc.aafc.objectstore.api.testsupport.factories.ObjectStoreMetadataFacto
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+/**
+ * Tests the on-demand derivative generation endpoint (DerivativeGenerationRepository) for thumbnails.
+ * Each test checks that a missing thumbnail can be recovered in two scenarios:
+ * 1) the thumbnail entity exists but its file is missing from storage (the file is regenerated),
+ * 2) the thumbnail entity itself is missing (a new thumbnail entity and file are created).
+ * AsyncOverrideConfig is imported so automatic thumbnail generation runs synchronously.
+ */
 @Import(AsyncOverrideConfig.class)
 public class DerivativeGenerationRepositoryIT extends BaseIntegrationTest {
 
@@ -51,6 +58,10 @@ public class DerivativeGenerationRepositoryIT extends BaseIntegrationTest {
   @Inject
   private DerivativeGenerationRepository derivativeGenerationRepository;
 
+  /**
+   * The thumbnail is generated from a derivative (a jpg) of a non-image original (a txt file),
+   * so the generated thumbnail is linked to the derivative rather than to the metadata.
+   */
   @Test
   public void derivativeGeneration_generatedFromDerivativeThumbnailMissing_generationSucceed()
     throws IOException, MimeTypeException, NoSuchAlgorithmException, ResourceNotFoundException {
@@ -118,6 +129,9 @@ public class DerivativeGenerationRepositoryIT extends BaseIntegrationTest {
     assertTrue(fileStorage.getFileInfo(thumbResult2.getBucket(), thumbResult2.getInternalFilename(), true).isPresent());
   }
 
+  /**
+   * The thumbnail is generated directly from the uploaded image (a jpg) of the metadata.
+   */
   @Test
   public void derivativeGeneration_ThumbnailMissing_generationSucceed()
     throws IOException, MimeTypeException, NoSuchAlgorithmException, ResourceNotFoundException {
@@ -175,6 +189,32 @@ public class DerivativeGenerationRepositoryIT extends BaseIntegrationTest {
     assertTrue(fileStorage.getFileInfo(thumbResult2.getBucket(), thumbResult2.getInternalFilename(), true).isPresent());
   }
 
+  /**
+   * A tiff image is supported: the thumbnail is generated automatically on metadata creation.
+   */
+  @Test
+  public void derivativeGeneration_tiffImage_thumbnailGenerated()
+    throws IOException, MimeTypeException, NoSuchAlgorithmException {
+
+    MockMultipartFile multipartUpload = MultipartFileFactory.createMockMultipartFile(
+      resourceLoader, "Snow_1964_NARA_558864.tif", "image/tiff");
+
+    var uploadResponse = fileController.handleFileUpload(multipartUpload, BUCKET_NAME);
+    UUID objectUploadUuid = JsonApiModelAssistant.extractUUIDFromRepresentationModelLink(uploadResponse);
+
+    ObjectStoreMetadata osMetadata = ObjectStoreMetadataFactory.newObjectStoreMetadata()
+      .bucket(BUCKET_NAME)
+      .dcFormat("image/tiff")
+      .fileExtension(".tif")
+      .fileIdentifier(objectUploadUuid).build();
+    objectStoreMetaDataService.create(osMetadata);
+
+    Derivative thumbResult = derivativeGenerationService.findThumbnailDerivativeForMetadata(osMetadata)
+      .orElseGet(() -> Assertions.fail("A derivative for a thumbnail should of been generated"));
+    assertTrue(fileStorage.getFileInfo(thumbResult.getBucket(), thumbResult.getInternalFilename(), true).isPresent());
+  }
+
+  // Finds the thumbnail derivative that was generated from the given derivative, if any.
   private Optional<Derivative> findThumbnailByGeneratedFromDerivative(Derivative derivative) {
     return derivativeService.findAll(
         Derivative.class, (criteriaBuilder, derivativeRoot) -> new Predicate[]{

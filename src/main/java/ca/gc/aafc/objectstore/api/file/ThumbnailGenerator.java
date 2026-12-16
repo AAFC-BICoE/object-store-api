@@ -37,7 +37,6 @@ public class ThumbnailGenerator {
   public static final DcType THUMBNAIL_DC_TYPE = DcType.IMAGE;
   public static final String SYSTEM_GENERATED = "System Generated";
   public static final String PDF_MEDIA_TYPE = MediaType.APPLICATION_PDF_VALUE;
-  public static final String TIFF_MEDIA_TYPE = "image/tiff";
   public static final String THUMB_DC_FORMAT = MediaType.IMAGE_JPEG_VALUE;
 
   private final FileStorage fileStorage;
@@ -104,11 +103,6 @@ public class ThumbnailGenerator {
     // PDFs are handled as a special case:
     if (PDF_MEDIA_TYPE.equals(fileType)) {
       return true;
-    }
-
-    //skip tiff for now since cr2 is detected as tiff and the thumbnail will not work
-    if (TIFF_MEDIA_TYPE.equals(fileType)) {
-      return false;
     }
 
     return ImageIO.getImageReadersByMIMEType(fileType).hasNext();
