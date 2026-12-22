@@ -14,7 +14,7 @@
   <parent>
     <groupId>org.springframework.boot</groupId>
     <artifactId>spring-boot-starter-parent</artifactId>
-    <version>4.0.9</version>
+    <version>4.1.4</version>
   </parent>
 
   <properties>
@@ -22,8 +22,8 @@
 
     <javax.interceptor-api>1.2.2</javax.interceptor-api>
 
-    <opendal.version>0.50.8</opendal.version>
-    <awssdk.s3>2.57.10</awssdk.s3>
+    <opendal.version>0.51.0</opendal.version>
+    <awssdk.s3>2.60.4</awssdk.s3>
     <!-- Used directly (ObjectExportGenerator), keep aligned with the version used by Tika -->
     <commons-compress.version>1.28.0</commons-compress.version>
     
@@ -48,7 +48,7 @@
 
     <asciidoctor-maven-plugin.version>2.1.0</asciidoctor-maven-plugin.version>
     <asciidoctorj.diagram.version>2.0.2</asciidoctorj.diagram.version>
-    <dina-base-api.version>1.2</dina-base-api.version>
+    <dina-base-api.version>1.5</dina-base-api.version>
     
     <!-- Override to avoid NoClassDefFoundError: org/apache/maven/doxia/siterenderer/DocumentContent -->
     <maven-site-plugin.version>3.7.1</maven-site-plugin.version>
