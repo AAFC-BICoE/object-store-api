@@ -18,6 +18,7 @@ import ca.gc.aafc.dina.service.DefaultDinaService;
 import ca.gc.aafc.objectstore.api.entities.AbstractObjectStoreMetadata;
 import ca.gc.aafc.objectstore.api.entities.Derivative;
 import ca.gc.aafc.objectstore.api.entities.ObjectStoreMetadata;
+import ca.gc.aafc.objectstore.api.file.LargeImageGenerator;
 import ca.gc.aafc.objectstore.api.file.ThumbnailGenerator;
 import ca.gc.aafc.objectstore.api.storage.FileStorage;
 
@@ -30,14 +31,74 @@ public class DerivativeGenerationService extends DefaultDinaService<Derivative> 
 
   private final FileStorage fileStorage;
   private final ThumbnailGenerator thumbnailGenerator;
+  private final LargeImageGenerator largeImageGenerator;
 
   public DerivativeGenerationService(@NonNull BaseDAO baseDAO,
                                      @NonNull SmartValidator validator,
                                      FileStorage fileStorage,
-                                     @NonNull ThumbnailGenerator thumbnailGenerator) {
+                                     @NonNull ThumbnailGenerator thumbnailGenerator,
+                                     @NonNull LargeImageGenerator largeImageGenerator) {
     super(baseDAO, validator);
     this.fileStorage = fileStorage;
     this.thumbnailGenerator = thumbnailGenerator;
+    this.largeImageGenerator = largeImageGenerator;
+  }
+
+  /**
+   * Generates a large image derivative from the original file of the given resource
+   * (never from another derivative). External resources are skipped.
+   *
+   * @param resource parent resource metadata of the large image
+   * @param rotation clockwise rotation in degrees to apply, can be null
+   * @return the new large image derivative, or null if the resource is external
+   */
+  public Derivative handleLargeImageGeneration(ObjectStoreMetadata resource, Integer rotation) {
+    if (resource.isExternal()) {
+      return null;
+    }
+    return generateLargeImage(resource.getBucket(), resource.getInternalFilename(), resource.getUuid(),
+      resource.getDcFormat(), resource.getPubliclyReleasable(), rotation);
+  }
+
+  private Derivative generateLargeImage(
+    @NonNull String sourceBucket,
+    @NonNull String sourceFilename,
+    @NonNull UUID acDerivedFromId,
+    String evaluatedMediaType,
+    Boolean publiclyReleasable,
+    Integer rotation
+  ) {
+    if (!LargeImageGenerator.isSupported(evaluatedMediaType)) {
+      throw new IllegalArgumentException(
+        "Large image can't be generated for media type " + evaluatedMediaType);
+    }
+
+    if (!this.exists(ObjectStoreMetadata.class, acDerivedFromId)) {
+      throw new IllegalArgumentException(
+        "ObjectStoreMetadata with id " + acDerivedFromId + " does not exist");
+    }
+
+    UUID fileIdentifier = UUID.randomUUID();
+    Derivative derivative = Derivative.builder()
+      .uuid(UUID.randomUUID())
+      .createdBy(ThumbnailGenerator.SYSTEM_GENERATED)
+      .dcType(LargeImageGenerator.LARGE_IMAGE_DC_TYPE)
+      .fileExtension(LargeImageGenerator.LARGE_IMAGE_EXTENSION)
+      .fileIdentifier(fileIdentifier)
+      .dcFormat(LargeImageGenerator.LARGE_IMAGE_DC_FORMAT)
+      .derivativeType(Derivative.DerivativeType.LARGE_IMAGE)
+      .bucket(sourceBucket)
+      .publiclyReleasable(publiclyReleasable)
+      .build();
+    derivative.setAcDerivedFrom(
+      this.getReferenceByNaturalId(ObjectStoreMetadata.class, acDerivedFromId));
+
+    super.create(derivative);
+    refresh(derivative.getAcDerivedFrom());
+
+    largeImageGenerator.generateLargeImage(fileIdentifier, sourceFilename, sourceBucket,
+      false, rotation);
+    return derivative;
   }
 
   /**
@@ -263,7 +324,8 @@ public class DerivativeGenerationService extends DefaultDinaService<Derivative> 
    */
   static boolean isSystemGenerated(Derivative derivative) {
     return
-      Derivative.DerivativeType.THUMBNAIL_IMAGE.equals(derivative.getDerivativeType()) &&
+      (Derivative.DerivativeType.THUMBNAIL_IMAGE.equals(derivative.getDerivativeType()) ||
+        Derivative.DerivativeType.LARGE_IMAGE.equals(derivative.getDerivativeType())) &&
         ThumbnailGenerator.SYSTEM_GENERATED.equals(derivative.getCreatedBy());
   }
 }

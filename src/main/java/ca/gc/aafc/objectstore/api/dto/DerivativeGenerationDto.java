@@ -31,6 +31,11 @@ public class DerivativeGenerationDto implements ca.gc.aafc.dina.dto.JsonApiResou
 
   private Derivative.DerivativeType derivedFromType;
 
+  /**
+   * Clockwise rotation in degrees (multiple of 90) to apply. Only used for LARGE_IMAGE.
+   */
+  private Integer rotation;
+
   @Override
   @JsonIgnore
   public String getJsonApiType() {
