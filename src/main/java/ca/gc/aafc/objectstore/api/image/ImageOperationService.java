@@ -47,10 +47,24 @@ public class ImageOperationService {
   public void magick(InputStream source, String sourceExtension, OutputStream out,
                      String destinationExtension, Integer quality, Integer rotation)
       throws IOException {
+    magick(source, sourceExtension, out, destinationExtension, quality, rotation, null);
+  }
+
+  /**
+   * Same as {@link #magick(InputStream, String, OutputStream, String, Integer, Integer)} but also
+   * limits the width and height of the output.
+   *
+   * @param maxDimension maximum width and height in pixels, or null for no resize
+   */
+  public void magick(InputStream source, String sourceExtension, OutputStream out,
+                     String destinationExtension, Integer quality, Integer rotation,
+                     Integer maxDimension)
+      throws IOException {
 
     var options = ImageConverter.ImageConversionOptions.builder()
       .quality(quality)
       .rotation(rotation)
+      .maxDimension(maxDimension)
       .build();
 
     // For magick delegate we need files on disk

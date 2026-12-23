@@ -1,14 +1,18 @@
 package ca.gc.aafc.objectstore.api.repository;
 
+import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.io.InputStream;
 import java.security.NoSuchAlgorithmException;
 import java.util.Optional;
 import java.util.UUID;
+import javax.imageio.ImageIO;
 import jakarta.inject.Inject;
 import jakarta.persistence.criteria.Predicate;
 
 import org.apache.tika.mime.MimeTypeException;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ResourceLoader;
@@ -26,12 +30,16 @@ import ca.gc.aafc.objectstore.api.dto.DerivativeGenerationDto;
 import ca.gc.aafc.objectstore.api.entities.Derivative;
 import ca.gc.aafc.objectstore.api.entities.ObjectStoreMetadata;
 import ca.gc.aafc.objectstore.api.file.FileController;
+import ca.gc.aafc.objectstore.api.file.LargeImageGenerator;
+import ca.gc.aafc.objectstore.api.image.ImageConverter;
 import ca.gc.aafc.objectstore.api.storage.FileStorage;
 import ca.gc.aafc.objectstore.api.testsupport.factories.DerivativeFactory;
 import ca.gc.aafc.objectstore.api.testsupport.factories.MultipartFileFactory;
 import ca.gc.aafc.objectstore.api.testsupport.factories.ObjectStoreMetadataFactory;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -212,6 +220,97 @@ public class DerivativeGenerationRepositoryIT extends BaseIntegrationTest {
     Derivative thumbResult = derivativeGenerationService.findThumbnailDerivativeForMetadata(osMetadata)
       .orElseGet(() -> Assertions.fail("A derivative for a thumbnail should of been generated"));
     assertTrue(fileStorage.getFileInfo(thumbResult.getBucket(), thumbResult.getInternalFilename(), true).isPresent());
+  }
+
+  /**
+   * A large image is generated from the original jpg. Skipped if ImageMagick is not available.
+   */
+  @Test
+  public void derivativeGeneration_largeImage_generationSucceed()
+    throws IOException, MimeTypeException, NoSuchAlgorithmException, ResourceNotFoundException {
+
+    Assumptions.assumeTrue(ImageConverter.isToolAvailable(), "ImageMagick 7 not available");
+
+    MockMultipartFile multipartUpload = MultipartFileFactory.createMockMultipartFile(
+      resourceLoader, "testfile.jpg", MediaType.IMAGE_JPEG_VALUE);
+
+    var uploadResponse = fileController.handleFileUpload(multipartUpload, BUCKET_NAME);
+    UUID objectUploadUuid = JsonApiModelAssistant.extractUUIDFromRepresentationModelLink(uploadResponse);
+
+    ObjectStoreMetadata osMetadata = ObjectStoreMetadataFactory.newObjectStoreMetadata()
+      .bucket(BUCKET_NAME)
+      .fileIdentifier(objectUploadUuid).build();
+    objectStoreMetaDataService.create(osMetadata);
+
+    JsonApiDocument docToCreate = JsonApiDocuments.createJsonApiDocument(
+      null, DerivativeGenerationDto.TYPENAME,
+      JsonAPITestHelper.toAttributeMap(DerivativeGenerationDto.builder()
+        .metadataUuid(osMetadata.getUuid())
+        .derivativeType(Derivative.DerivativeType.LARGE_IMAGE)
+        .build()));
+    derivativeGenerationRepository.onCreate(docToCreate);
+
+    derivativeService.refresh(osMetadata);
+    Derivative large = osMetadata.getDerivatives().stream()
+      .filter(d -> d.getDerivativeType() == Derivative.DerivativeType.LARGE_IMAGE)
+      .findFirst()
+      .orElseGet(() -> Assertions.fail("A derivative for a large image should of been generated"));
+    assertTrue(fileStorage.getFileInfo(large.getBucket(), large.getInternalFilename(), true).isPresent());
+
+    // a second request adds another large image
+    derivativeGenerationRepository.onCreate(docToCreate);
+    derivativeService.refresh(osMetadata);
+    assertEquals(2, osMetadata.getDerivatives().stream()
+      .filter(d -> d.getDerivativeType() == Derivative.DerivativeType.LARGE_IMAGE).count());
+  }
+
+  /**
+   * A large image is generated from a raw CR2 file, which can only be read by ImageMagick.
+   * The output must be a jpg limited to the large image max dimension.
+   */
+  @Test
+  public void derivativeGeneration_largeImageFromCr2_generationSucceed()
+    throws IOException, MimeTypeException, NoSuchAlgorithmException, ResourceNotFoundException {
+
+    Assumptions.assumeTrue(ImageConverter.isToolAvailable(), "ImageMagick 7 not available");
+
+    MockMultipartFile multipartUpload = MultipartFileFactory.createMockMultipartFile(
+      resourceLoader, "sample2CR2.CR2", "image/x-canon-cr2");
+
+    var uploadResponse = fileController.handleFileUpload(multipartUpload, BUCKET_NAME);
+    UUID objectUploadUuid = JsonApiModelAssistant.extractUUIDFromRepresentationModelLink(uploadResponse);
+
+    ObjectStoreMetadata osMetadata = ObjectStoreMetadataFactory.newObjectStoreMetadata()
+      .bucket(BUCKET_NAME)
+      .dcFormat("image/x-canon-cr2")
+      .fileExtension(".CR2")
+      .fileIdentifier(objectUploadUuid).build();
+    objectStoreMetaDataService.create(osMetadata);
+
+    JsonApiDocument docToCreate = JsonApiDocuments.createJsonApiDocument(
+      null, DerivativeGenerationDto.TYPENAME,
+      JsonAPITestHelper.toAttributeMap(DerivativeGenerationDto.builder()
+        .metadataUuid(osMetadata.getUuid())
+        .rotation(270)
+        .derivativeType(Derivative.DerivativeType.LARGE_IMAGE)
+        .build()));
+    derivativeGenerationRepository.onCreate(docToCreate);
+
+    derivativeService.refresh(osMetadata);
+    Derivative large = osMetadata.getDerivatives().stream()
+      .filter(d -> d.getDerivativeType() == Derivative.DerivativeType.LARGE_IMAGE)
+      .findFirst()
+      .orElseGet(() -> Assertions.fail("A derivative for a large image should of been generated"));
+
+    try (InputStream is = fileStorage.retrieveFile(large.getBucket(), large.getInternalFilename(), true)
+      .orElseGet(() -> Assertions.fail("Large image file not found"))) {
+      BufferedImage image = ImageIO.read(is);
+      assertNotNull(image);
+      // the landscape source is rotated to portrait
+      assertTrue(image.getHeight() > image.getWidth());
+      assertTrue(image.getWidth() <= LargeImageGenerator.LARGE_IMAGE_MAX_DIMENSION);
+      assertTrue(image.getHeight() <= LargeImageGenerator.LARGE_IMAGE_MAX_DIMENSION);
+    }
   }
 
   // Finds the thumbnail derivative that was generated from the given derivative, if any.

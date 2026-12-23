@@ -39,6 +39,13 @@ That will instruct the api to generate a thumbnail from the large image derivati
 original object can not be used to create the thumbnails (like raw image files). Otherwise, `derivedFromType` should simply be omitted to
 use the original object as a source.
 
+=== Generate Large Image
+
+Same endpoint as above with `"derivativeType": "LARGE_IMAGE"`. This generates a JPEG (quality 85, maximum 4320 pixels for width and height, never enlarged)
+using ImageMagick 7 (`magick` command must be available). The source is always the original object (`derivedFromType` is not supported for large images).
+An optional `rotation` attribute (clockwise degrees, multiple of 90, e.g. `90`) rotates the generated image.
+Each request creates a new large image derivative, even if the object already has one.
+
 === Index Refresh
 
 Trigger a message to (re)index a resource.

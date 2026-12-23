@@ -69,8 +69,18 @@ public class DerivativeGenerationRepository {
 
     authorizationService.authorizeCreate(dto);
 
-    if (dto.getDerivativeType() != Derivative.DerivativeType.THUMBNAIL_IMAGE) {
-      throw new IllegalArgumentException("DerivativeType can only be THUMBNAIL_IMAGE");
+    Derivative.DerivativeType requestedType = dto.getDerivativeType();
+    if (requestedType != Derivative.DerivativeType.THUMBNAIL_IMAGE
+      && requestedType != Derivative.DerivativeType.LARGE_IMAGE) {
+      throw new IllegalArgumentException("DerivativeType can only be THUMBNAIL_IMAGE or LARGE_IMAGE");
+    }
+
+    if (requestedType == Derivative.DerivativeType.LARGE_IMAGE && dto.getDerivedFromType() != null) {
+      throw new IllegalArgumentException("LARGE_IMAGE is always generated from the original file, derivedFromType not supported");
+    }
+
+    if (dto.getRotation() != null && dto.getRotation() % 90 != 0) {
+      throw new IllegalArgumentException("rotation must be a multiple of 90");
     }
 
     ObjectStoreMetadata metadata = metadataService.findOne(dto.getMetadataUuid(),
@@ -80,36 +90,46 @@ public class DerivativeGenerationRepository {
       throw ResourceNotFoundException.create(ObjectStoreMetadataDto.TYPENAME, dto.getMetadataUuid());
     }
 
-    // Check if we have a thumbnail entity already
-    Optional<Derivative> existingThumbnail = metadata.getDerivatives().stream()
-      .filter(d -> d.getDerivativeType().equals(Derivative.DerivativeType.THUMBNAIL_IMAGE))
-      .findFirst();
-
-    // if the thumbnail entity exists, try to fix and return.
-    if (existingThumbnail.isPresent()) {
-      derivativeGenerationService.fixIncompleteThumbnail(existingThumbnail.get());
-      dto.setUuid(existingThumbnail.get().getUuid());
+    // A large image is always generated as a new derivative, even if some already exist.
+    if (requestedType == Derivative.DerivativeType.LARGE_IMAGE) {
+      Derivative largeImage = derivativeGenerationService.handleLargeImageGeneration(metadata, dto.getRotation());
+      dto.setUuid(largeImage == null ? null : largeImage.getUuid());
       return createResponse(dto);
     }
 
-    // Check the source to use for the thumbnail
+    Optional<Derivative> existing = findDerivativeOfType(metadata, requestedType);
+
+    // only thumbnails can be fixed
+    if (existing.isPresent()) {
+      derivativeGenerationService.fixIncompleteThumbnail(existing.get());
+      dto.setUuid(existing.get().getUuid());
+      return createResponse(dto);
+    }
+
+    // Check the source to use for the generation
+    Derivative sourceDerivative = null;
     if (dto.getDerivedFromType() != null) {
-      Derivative derivative = metadata.getDerivatives().stream()
-        .filter(d -> d.getDerivativeType().equals(dto.getDerivedFromType()))
-        .findFirst().orElseThrow(() -> new IllegalStateException("DerivedFromType not found for metadata"));
-      derivativeGenerationService.handleThumbnailGeneration(derivative);
+      sourceDerivative = findDerivativeOfType(metadata, dto.getDerivedFromType())
+        .orElseThrow(() -> new IllegalStateException("DerivedFromType not found for metadata"));
+    }
+
+    if (sourceDerivative != null) {
+      derivativeGenerationService.handleThumbnailGeneration(sourceDerivative);
     } else {
       derivativeGenerationService.handleThumbnailGeneration(metadata);
     }
 
     metadataService.refresh(metadata);
 
-    Optional<Derivative> createdThumbnail = metadata.getDerivatives().stream()
-      .filter(d -> d.getDerivativeType().equals(Derivative.DerivativeType.THUMBNAIL_IMAGE))
-      .findFirst();
-
-    dto.setUuid(createdThumbnail.map(Derivative::getUuid).orElse(null));
+    dto.setUuid(findDerivativeOfType(metadata, requestedType).map(Derivative::getUuid).orElse(null));
     return createResponse(dto);
+  }
+
+  private static Optional<Derivative> findDerivativeOfType(ObjectStoreMetadata metadata,
+                                                           Derivative.DerivativeType type) {
+    return metadata.getDerivatives().stream()
+      .filter(d -> d.getDerivativeType() == type)
+      .findFirst();
   }
 
   private ResponseEntity<RepresentationModel<?>> createResponse(DerivativeGenerationDto dto) {

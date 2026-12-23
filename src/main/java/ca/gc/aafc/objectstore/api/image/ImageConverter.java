@@ -105,6 +105,14 @@ public final class ImageConverter {
       cmdLine.addArgument(String.valueOf(imageConversionOptions.getRotation()), false);
     }
 
+    if (imageConversionOptions.getMaxDimension() != null) {
+      // the trailing ">" only shrinks images larger than the max dimension
+      String geometry = imageConversionOptions.getMaxDimension() + "x" +
+        imageConversionOptions.getMaxDimension() + ">";
+      cmdLine.addArgument("-resize");
+      cmdLine.addArgument(geometry, false);
+    }
+
     if (!Objects.isNull(imageConversionOptions.getQuality())) {
       cmdLine.addArgument("-quality");
       cmdLine.addArgument(String.valueOf(imageConversionOptions.getQuality()), false);
@@ -134,6 +142,11 @@ public final class ImageConverter {
      * see <a href="https://imagemagick.org/script/command-line-options.php#quality">...</a>
      */
     private Integer quality;
+
+    /**
+     * Maximum width and height in pixels. Images are only shrunk, never enlarged, and the aspect ratio is kept.
+     */
+    private Integer maxDimension;
 
     /**
      * Number of degrees to rotate
